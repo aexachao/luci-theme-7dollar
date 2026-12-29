@@ -11,9 +11,11 @@
 	const conf = uci.get_all('7dollar', 'main') ?? {};
 	const palette = (conf.palette in [ 'clay', 'celadon', 'mist', 'dusk', 'graphite' ]) ? conf.palette : 'clay';
 	const mode = (conf.mode in [ 'light', 'dark', 'auto' ]) ? conf.mode : 'auto';
-	const zh = !!match(dispatcher.lang ?? '', /^zh/);
-	const T = (z, e) => zh ? z : e;
-	const ver = '1.0.10';
+	const lang = dispatcher.lang ?? '';
+	const zh = !!match(lang, /^zh/);
+	const ru = !!match(lang, /^ru/);
+	const T = (z, e, r) => zh ? z : ((ru && r != null) ? r : e);
+	const ver = '1.0.22';
 	const hostname = striptags(boardinfo.hostname ?? 'OpenWrt');
 	const model = striptags(boardModel(boardinfo));
 	const sprite = `${media}/icons.svg`;
@@ -39,6 +41,10 @@
 		{% if (css): %}
 		<style title="text/css">{{ css }}</style>
 		{% endif %}
+		{# LuCI adds ?v= to every script it loads, taken from the first luci.js tag on the page. Its own
+		   value does not change when only the theme does (same firmware build date, a newer theme),
+		   so browsers kept mixing old and new theme files. This inert tag puts our version in. #}
+		<script type="text/plain" src="{{ resource }}/luci.js?v={{ version.luciversion }}-{{ pkgs_update_time ?? 0 }}-{{ ver }}"></script>
 		<script src="{{ dispatcher.build_url('admin/translations', dispatcher.lang) }}"></script>
 		<script src="{{ resource }}/cbi.js?v={{ version.luciversion }}"></script>
 	</head>
@@ -50,15 +56,15 @@
 				<a class="td-brand" href="{{ dispatcher.build_url('admin') }}">
 					<b>{{ hostname }}</b><small>{{ model }}</small>
 				</a>
-				<nav class="td-nav" id="td-nav" aria-label="{{ T('主菜单', 'Main menu') }}"></nav>
+				<nav class="td-nav" id="td-nav" aria-label="{{ T('主菜单', 'Main menu', 'Главное меню') }}"></nav>
 				<div class="td-topbar-tools">
-					<button class="td-search" type="button" id="td-search" title="{{ T('搜索', 'Search') }}">
+					<button class="td-search" type="button" id="td-search" title="{{ T('搜索', 'Search', 'Поиск') }}">
 						<svg class="i" aria-hidden="true"><use href="{{ sprite }}#search"></use></svg>
-						<span>{{ T('搜索功能或设置', 'Search settings') }}</span><kbd>⌘K</kbd>
+						<span>{{ T('搜索功能或设置', 'Search settings', 'Поиск настроек') }}</span><kbd>⌘K</kbd>
 					</button>
 					<div class="td-side-foot">
-						<button class="td-icon-btn" type="button" id="td-mode" title="{{ T('切换深浅色', 'Toggle dark mode') }}"><svg class="i" aria-hidden="true"><use href="{{ sprite }}#moon"></use></svg></button>
-						<a class="td-icon-btn" href="{{ dispatcher.build_url('admin/logout') }}" title="{{ T('退出登录', 'Log out') }}"><svg class="i flip" aria-hidden="true"><use href="{{ sprite }}#logout"></use></svg></a>
+						<button class="td-icon-btn" type="button" id="td-mode" title="{{ T('切换深浅色', 'Toggle dark mode', 'Переключить тему') }}"><svg class="i" aria-hidden="true"><use href="{{ sprite }}#moon"></use></svg></button>
+						<a class="td-icon-btn" href="{{ dispatcher.build_url('admin/logout') }}" title="{{ T('退出登录', 'Log out', 'Выход') }}"><svg class="i flip" aria-hidden="true"><use href="{{ sprite }}#logout"></use></svg></a>
 					</div>
 				</div>
 			</header>

@@ -8,6 +8,7 @@
 				"network.interface": [ "dump" ],
 				"system": [ "board", "info" ],
 				"service": [ "list" ],
+				"luci": [ "getMountPoints" ],
 				"uci": [ "get" ],
 				"file": [ "read", "exec" ]
 			},
@@ -16,6 +17,8 @@
 				"/proc/net/dev": [ "read" ],
 				"/proc/net/route": [ "read" ],
 				"/proc/net/arp": [ "read" ],
+				"/sys/class/net/*/brforward": [ "read" ],
+				"/sys/devices/virtual/net/*/brforward": [ "read" ],
 				"/proc/sys/net/ipv4/tcp_congestion_control": [ "read" ],
 				"/sys/class/thermal": [ "list" ],
 				"/sys/class/hwmon": [ "list" ],
@@ -31,9 +34,10 @@
 				"/sys/devices/*/hwmon*/name": [ "read" ],
 				"/sys/devices/*/hwmon*/temp1_input": [ "read" ],
 				"/sys/module/mt79*e/parameters/wed_enable": [ "read" ],
+				"/opt/open-box/data/panel-port": [ "read" ],
 				"/bin/ping": [ "exec" ]
 			},
-			"uci": [ "7dollar", "firewall", "luci", "openclash" ]
+			"uci": [ "7dollar", "firewall", "luci", "AdGuardHome", "bandix", "eqos", "homeproxy", "ksmbd", "mosdns", "nikki", "openclash", "passwall", "passwall2", "samba4", "shadowsocksr", "smartdns" ]
 		},
 		"write": {
 			"ubus": {

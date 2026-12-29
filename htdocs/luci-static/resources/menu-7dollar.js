@@ -19,7 +19,7 @@ const MENU_CACHE_VERSION = '1.1.0';
 return baseclass.extend({
 	__init__() {
 		this.resetMenuCache();
-		ui.menu.load().then(L.bind(this.render, this));
+		td.loadMenu().then(L.bind(this.render, this));
 		this.bindKeys();
 		this.bindMode();
 		this.bindVisibility();
@@ -372,7 +372,18 @@ return baseclass.extend({
 
 		if (items.length < 2) return;
 
-		box.innerHTML = items.map(p => `<a href="${L.url(p.path)}" class="${p === current ? 'on' : ''}">${esc(p.title)}</a>`).join('');
+		/* everyday pages first; the rest wait behind "More" unless one of them is open */
+		const pill = (p, cls) => `<a href="${L.url(p.path)}" ${p === current ? 'class="on" aria-current="page"' : `class="${cls || ''}"`}>${esc(p.title)}</a>`;
+		const rest = items.filter(p => g.pages.indexOf(p.path) < 0);
+		const fold = rest.length > 1 && rest.indexOf(current) < 0;
+		box.innerHTML = (fold ? items.filter(p => rest.indexOf(p) < 0) : items).map(p => pill(p)).join('')
+			+ (fold ? `<a href="#" role="button" class="fold">${esc(T('更多', 'More', 'Ещё'))}${icon('chev')}</a>` : '');
+		if (fold)
+			box.lastChild.addEventListener('click', ev => {
+				ev.preventDefault();
+				ev.currentTarget.outerHTML = rest.map(p => pill(p, 'td-in')).join('');
+				edge();
+			});
 		const on = box.querySelector('.on');
 		if (on && on.scrollIntoView) box.scrollLeft = Math.max(0, on.offsetLeft - 40);
 
@@ -426,9 +437,10 @@ return baseclass.extend({
 	openSearch() {
 		if (document.querySelector('.td-pop:not(.td-out)')) return;
 
-		const pop = td.html(`<div class="td-pop" role="dialog" aria-modal="true">
+		const from = document.activeElement;
+		const pop = td.html(`<div class="td-pop" role="dialog" aria-modal="true" aria-label="${esc(T('搜索', 'Search', 'Поиск'))}">
 			<div class="td-pop-box">
-				<label class="td-pop-in">${icon('search')}<input type="search" placeholder="${esc(T('搜索功能或设置，例如“端口转发”', 'Search pages and settings'))}" autocomplete="off"><kbd>Esc</kbd></label>
+				<label class="td-pop-in">${icon('search')}<input type="search" aria-label="${esc(T('搜索功能或设置', 'Search pages and settings', 'Поиск по страницам и настройкам'))}" placeholder="${esc(T('搜索功能或设置，例如“端口转发”', 'Search pages and settings', 'Поиск страниц и настроек'))}" autocomplete="off"><kbd>Esc</kbd></label>
 				<div class="td-pop-list"></div>
 			</div></div>`);
 		document.body.appendChild(pop);
@@ -444,19 +456,20 @@ return baseclass.extend({
 			sel = Math.min(sel, Math.max(0, shown.length - 1));
 			list.innerHTML = shown.length ? shown.map((e, i) =>
 				`<a href="${L.url(e.path)}" class="${i == sel ? 'on' : ''}" data-i="${i}">${icon(e.icon)}<span>${esc(e.title)}</span><small>${esc(e.group)}</small></a>`).join('')
-				: `<div class="td-pop-empty">${esc(T('没有找到相关功能', 'Nothing found'))}</div>`;
+				: `<div class="td-pop-empty">${esc(T('没有找到相关功能', 'Nothing found', 'Ничего не найдено'))}</div>`;
 			const on = list.querySelector('.on');
 			if (on) on.scrollIntoView({ block: 'nearest' });
 		};
 
-		const close = () => td.leave(pop);
+		/* closing hands the keyboard back to whatever opened the search */
+		const close = pop._close = () => { td.leave(pop); if (from && from.focus) from.focus() };
 
 		input.addEventListener('input', () => { sel = 0; draw() });
 		input.addEventListener('keydown', ev => {
 			if (ev.key == 'ArrowDown') { sel = Math.min(sel + 1, shown.length - 1); draw(); ev.preventDefault() }
 			else if (ev.key == 'ArrowUp') { sel = Math.max(sel - 1, 0); draw(); ev.preventDefault() }
 			else if (ev.key == 'Enter' && shown[sel]) { location.href = L.url(shown[sel].path) }
-			else if (ev.key == 'Escape') close();
+			else if (ev.key == 'Tab') ev.preventDefault();   // the arrows move through the results; Tab must not wander to the page behind
 		});
 		list.addEventListener('mousemove', ev => {
 			const a = ev.target.closest('a[data-i]');
@@ -475,14 +488,14 @@ return baseclass.extend({
 
 		const rest = (this.groups || []).filter(g => g.mob === false || g.id == 'system');
 		const body = rest.map(g => `<div class="grp">${esc(g.label)}</div>` +
-			g.list.map(p => `<a href="${L.url(p.path)}" class="${this.current === p ? 'on' : ''}">${icon(g.id == 'apps' ? td.appIcon(p.path) : g.icon)}<span>${esc(p.title)}</span></a>`).join('')).join('');
+			g.list.map(p => `<a href="${L.url(p.path)}"${this.current === p ? ' class="on" aria-current="page"' : ''}>${icon(g.id == 'apps' ? td.appIcon(p.path) : g.icon)}<span>${esc(p.title)}</span></a>`).join('')).join('');
 
-		const pop = td.html(`<div class="td-pop" role="dialog" aria-modal="true"><div class="td-pop-box">
+		const pop = td.html(`<div class="td-pop" role="dialog" aria-modal="true" aria-label="${esc(T('更多', 'More', 'Ещё'))}"><div class="td-pop-box">
 			<div class="td-pop-list">${body}</div>
 			<div class="td-sheet-tools">
-				<button class="btn" type="button" data-act="search">${icon('search')}${esc(T('搜索', 'Search'))}</button>
-				<button class="btn" type="button" data-act="mode">${icon('moon')}${esc(T('深浅色', 'Theme'))}</button>
-				<a class="btn" href="${L.url('admin/logout')}">${icon('logout')}${esc(T('退出', 'Log out'))}</a>
+				<button class="btn" type="button" data-act="search">${icon('search')}${esc(T('搜索', 'Search', 'Поиск'))}</button>
+				<button class="btn" type="button" data-act="mode">${icon('moon')}${esc(T('深浅色', 'Theme', 'Тема'))}</button>
+				<a class="btn" href="${L.url('admin/logout')}">${icon('logout')}${esc(T('退出', 'Log out', 'Выход'))}</a>
 			</div></div></div>`);
 
 		document.body.appendChild(pop);
@@ -504,6 +517,10 @@ return baseclass.extend({
 			const typing = /^(INPUT|TEXTAREA|SELECT)$/.test((ev.target || {}).tagName || '') || (ev.target || {}).isContentEditable;
 			if ((ev.key == 'k' || ev.key == 'K') && (ev.metaKey || ev.ctrlKey)) { ev.preventDefault(); this.openSearch() }
 			else if (ev.key == '/' && !typing && !document.body.classList.contains('modal-overlay-active')) { ev.preventDefault(); this.openSearch() }
+			else if (ev.key == 'Escape') {   // closes the search or the phone sheet, whichever is open
+				const pop = document.querySelector('.td-pop:not(.td-out)');
+				if (pop) (pop._close || (() => td.leave(pop)))();
+			}
 		});
 	},
 
@@ -513,7 +530,7 @@ return baseclass.extend({
 			if (!btn) return;
 			const dark = document.documentElement.getAttribute('data-theme') == 'dark';
 			btn.innerHTML = icon(dark ? 'sun' : 'moon');
-			btn.title = dark ? T('切换到浅色', 'Light mode') : T('切换到深色', 'Dark mode');
+			btn.title = dark ? T('切换到浅色', 'Light mode', 'Светлая тема') : T('切换到深色', 'Dark mode', 'Тёмная тема');
 		};
 
 		if (btn) btn.addEventListener('click', () => this.toggleMode());

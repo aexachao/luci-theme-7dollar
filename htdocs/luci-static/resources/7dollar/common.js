@@ -9,10 +9,20 @@
  * formatting and the device list used by the home and devices pages.
  */
 
-const ZH = /^zh/i.test(document.documentElement.getAttribute('lang') || '');
-const T = (zh, en) => ZH ? zh : en;
-const MEDIA = (L.env.media || '/luci-static/7dollar');
+const LANG = document.documentElement.getAttribute('lang') || '';
+const ZH = /^zh/i.test(LANG);
+const RU = /^ru/i.test(LANG);
+/* zh / en / ru string picker: the Russian text is optional (falls back to English). */
+const T = (zh, en, ru) => ZH ? zh : ((RU && ru != null) ? ru : en);
+
+/* Russian plural form: 1 устройство, 2 устройства, 5 устройств. */
+function plural(n, one, few, many) {
+	n = Math.abs(Math.floor(n || 0));
+	const m10 = n % 10, m100 = n % 100;
+	return (m10 == 1 && m100 != 11) ? one : (m10 >= 2 && m10 <= 4 && (m100 < 12 || m100 > 14)) ? few : many;
+}
 const SPRITE = '/luci-static/7dollar/icons.svg';
+const ACTIVE = /\/7dollar$/.test(L.env.media || '');
 
 const callUciGet = rpc.declare({ object: 'uci', method: 'get', params: [ 'config', 'section' ], expect: { values: {} } });
 const callUciGetType = rpc.declare({ object: 'uci', method: 'get', params: [ 'config', 'type' ], expect: { values: {} } });
@@ -20,6 +30,7 @@ const callUciSet = rpc.declare({ object: 'uci', method: 'set', params: [ 'config
 const callUciAdd = rpc.declare({ object: 'uci', method: 'add', params: [ 'config', 'type', 'name', 'values' ] });
 const callUciDelete = rpc.declare({ object: 'uci', method: 'delete', params: [ 'config', 'section', 'options' ] });
 const callUciCommit = rpc.declare({ object: 'uci', method: 'commit', params: [ 'config' ] });
+const callFileRead64 = rpc.declare({ object: 'file', method: 'read', params: [ 'path', 'base64' ], expect: { data: '' } });
 const callLeases = rpc.declare({ object: 'luci-rpc', method: 'getDHCPLeases', expect: { '': {} } });
 const callHints = rpc.declare({ object: 'luci-rpc', method: 'getHostHints', expect: { '': {} } });
 const callWireless = rpc.declare({ object: 'luci-rpc', method: 'getWirelessDevices', expect: { '': {} } });
@@ -28,69 +39,94 @@ const callDevices = rpc.declare({ object: 'luci-rpc', method: 'getNetworkDevices
 const callIfDump = rpc.declare({ object: 'network.interface', method: 'dump', expect: { interface: [] } });
 const callBoard = rpc.declare({ object: 'system', method: 'board' });
 const callInfo = rpc.declare({ object: 'system', method: 'info' });
-const callService = rpc.declare({ object: 'service', method: 'list', params: [ 'name' ], expect: { '': {} } });
+const callServices = rpc.declare({ object: 'service', method: 'list', expect: { '': {} } });
+const callMounts = rpc.declare({ object: 'luci', method: 'getMountPoints', expect: { result: [] } });
 
-const DEFAULTS = { palette: 'clay', mode: 'auto', hidden_cards: '', plugin_openclash: '0' };
+const DEFAULTS = { palette: 'clay', mode: 'auto', hidden_cards: '', shown_cards: '', rate_unit: 'bit' };
+const OPT_IN = [ 'apps' ];   // cards that are off until switched on (they show plugin information)
+
+const words = s => String(s || '').split(/[\s,]+/).filter(Boolean);
+
+/* Whether a home card is on: normal cards unless hidden, opt-in cards only when shown. */
+function cardOn(conf, key) {
+	return OPT_IN.indexOf(key) > -1 ? words(conf.shown_cards).indexOf(key) > -1 : words(conf.hidden_cards).indexOf(key) < 0;
+}
 
 const PALETTES = [
-	[ 'clay',     T('陶土', 'Clay') ],
-	[ 'celadon',  T('青瓷', 'Celadon') ],
-	[ 'mist',     T('雾蓝', 'Mist') ],
-	[ 'dusk',     T('暮紫', 'Dusk') ],
-	[ 'graphite', T('石墨', 'Graphite') ]
+	[ 'clay',     T('陶土', 'Clay', 'Глина') ],
+	[ 'celadon',  T('青瓷', 'Celadon', 'Селадон') ],
+	[ 'mist',     T('雾蓝', 'Mist', 'Дымка') ],
+	[ 'dusk',     T('暮紫', 'Dusk', 'Сумерки') ],
+	[ 'graphite', T('石墨', 'Graphite', 'Графит') ]
 ];
 
-/* Menu regrouping: native LuCI pages -> seven plain-language sections. */
+/* Menu regrouping: native LuCI pages -> seven plain-language sections. `pages` are the everyday
+ * ones, shown as pills; `more` and anything matched by `prefix` sit behind the group's "More" pill.
+ * Plugins also put themselves under System or Status (other themes' settings, file transfer, disk
+ * tools ...); those are apps. So System's prefixes only take LuCI's own pages, told apart by the
+ * view they open (`own`), which also covers native pages added in newer LuCI versions. */
 const GROUPS = [
-	{ id: 'home', icon: 'home', label: T('总览', 'Overview'), pages: [ 'admin/home' ] },
-	{ id: 'devices', icon: 'devices', label: T('设备', 'Devices'), pages: [ 'admin/clients' ] },
+	{ id: 'home', icon: 'home', label: T('总览', 'Overview', 'Обзор'), pages: [ 'admin/home' ] },
+	{ id: 'devices', icon: 'devices', label: T('设备', 'Devices', 'Устройства'), pages: [ 'admin/clients' ] },
 	{ id: 'wifi', icon: 'wifi', label: 'Wi‑Fi', pages: [ 'admin/network/wireless', 'admin/status/channel_analysis' ] },
-	{ id: 'internet', icon: 'globe', label: T('上网', 'Internet'),
-	  pages: [ 'admin/network/network', 'admin/network/dhcp', 'admin/network/diagnostics', 'admin/network/routes', 'admin/status/routes', 'admin/network/switch' ],
+	{ id: 'internet', icon: 'globe', label: T('上网', 'Internet', 'Интернет'),
+	  pages: [ 'admin/network/network', 'admin/network/dhcp', 'admin/network/dns', 'admin/network/diagnostics' ],
+	  more: [ 'admin/network/routes', 'admin/status/routes', 'admin/status/routesj', 'admin/network/switch' ],
 	  prefix: [ 'admin/network' ] },
-	{ id: 'security', icon: 'shield', label: T('安全', 'Security'), mob: false,
+	{ id: 'security', icon: 'shield', label: T('安全', 'Security', 'Безопасность'), mob: false,
 	  pages: [ 'admin/network/firewall', 'admin/status/nftables', 'admin/status/iptables', 'admin/system/admin' ] },
-	{ id: 'apps', icon: 'grid', label: T('应用', 'Apps'), mob: false, pages: [ 'admin/apps' ],
+	{ id: 'apps', icon: 'grid', label: T('应用', 'Apps', 'Приложения'), mob: false, pages: [ 'admin/apps' ],
 	  prefix: [ 'admin/services', 'admin/vpn', 'admin/nas', 'admin/docker', 'admin/statistics' ] },
-	{ id: 'system', icon: 'gear', label: T('系统', 'System'), short: T('更多', 'More'),
-	  pages: [ 'admin/system/system', 'admin/system/appearance', 'admin/status/overview', 'admin/status/realtime', 'admin/status/logs',
-	           'admin/system/package-manager', 'admin/system/opkg', 'admin/system/flash', 'admin/system/crontab', 'admin/system/startup', 'admin/status/processes',
-	           'admin/system/mounts', 'admin/system/leds', 'admin/system/reboot' ],
-	  prefix: [ 'admin/system', 'admin/status' ] }
+	{ id: 'system', icon: 'gear', label: T('系统', 'System', 'Система'), short: T('更多', 'More', 'Ещё'),
+	  pages: [ 'admin/system/system', 'admin/system/appearance', 'admin/status/overview', 'admin/status/logs',
+	           'admin/system/package-manager', 'admin/system/opkg', 'admin/system/flash', 'admin/system/reboot' ],
+	  more: [ 'admin/dashboard', 'admin/status/realtime', 'admin/system/crontab', 'admin/system/startup', 'admin/status/processes', 'admin/system/mounts',
+	          'admin/system/leds', 'admin/status/syslog', 'admin/status/dmesg', 'admin/status/dashboard' ],
+	  prefix: [ 'admin/system', 'admin/status' ], own: true }
 ];
+
+/* A page LuCI itself ships: it opens one of LuCI's status/system views, or points into them.
+ * (The patterns sit in constants: the buildroot's jsmin misreads a regex that follows `return`.) */
+const OWN_VIEW = /^(status|system|admin_status)\//, OWN_ALIAS = /^admin\/(status|system)\//;
+
+function own(node) {
+	const a = (node && node.action) || {}, path = a.path || '';
+	return OWN_VIEW.test(path) || (a.type == 'alias' && OWN_ALIAS.test(path));
+}
 
 const LABELS = {
-	'admin/home': T('总览', 'Overview'),
-	'admin/clients': T('设备', 'Devices'),
-	'admin/apps': T('全部应用', 'All apps'),
-	'admin/network/wireless': T('无线网络', 'Wireless'),
-	'admin/status/channel_analysis': T('信道分析', 'Channel analysis'),
-	'admin/network/network': T('网络接口', 'Interfaces'),
-	'admin/network/dhcp': T('DHCP 与 DNS', 'DHCP & DNS'),
-	'admin/network/diagnostics': T('网络诊断', 'Diagnostics'),
-	'admin/network/routes': T('静态路由', 'Static routes'),
-	'admin/status/routes': T('路由表', 'Routing table'),
-	'admin/network/switch': T('交换机', 'Switch'),
-	'admin/network/firewall': T('防火墙', 'Firewall'),
-	'admin/status/nftables': T('防火墙规则', 'Firewall status'),
-	'admin/status/iptables': T('防火墙规则', 'Firewall status'),
-	'admin/system/admin': T('管理员', 'Administration'),
-	'admin/system/system': T('通用', 'General'),
-	'admin/system/appearance': T('外观与首页', 'Appearance'),
-	'admin/status/overview': T('运行状态', 'Status'),
-	'admin/status/realtime': T('实时监控', 'Realtime'),
-	'admin/status/logs': T('日志', 'Logs'),
-	'admin/status/processes': T('进程', 'Processes'),
-	'admin/system/package-manager': T('软件包', 'Software'),
-	'admin/system/opkg': T('软件包', 'Software'),
-	'admin/system/flash': T('备份与升级', 'Backup & upgrade'),
-	'admin/system/startup': T('启动项', 'Startup'),
-	'admin/system/crontab': T('计划任务', 'Scheduled tasks'),
-	'admin/system/mounts': T('挂载点', 'Mount points'),
-	'admin/system/leds': T('指示灯', 'LEDs'),
-	'admin/system/reboot': T('重启', 'Reboot'),
+	'admin/home': T('总览', 'Overview', 'Обзор'),
+	'admin/dashboard': T('仪表盘', 'Dashboard', 'Панель'),
+	'admin/clients': T('设备', 'Devices', 'Устройства'),
+	'admin/apps': T('全部应用', 'All apps', 'Все приложения'),
+	'admin/network/wireless': T('无线网络', 'Wireless', 'Wi‑Fi'),
+	'admin/status/channel_analysis': T('信道分析', 'Channel analysis', 'Анализ каналов'),
+	'admin/network/network': T('网络接口', 'Interfaces', 'Интерфейсы'),
+	'admin/network/diagnostics': T('网络诊断', 'Diagnostics', 'Диагностика'),
+	'admin/network/routes': T('静态路由', 'Static routes', 'Статические маршруты'),
+	'admin/status/routes': T('路由表', 'Routing table', 'Таблица маршрутов'),
+	'admin/status/routesj': T('路由表', 'Routing table', 'Таблица маршрутов'),
+	'admin/network/switch': T('交换机', 'Switch', 'Коммутатор'),
+	'admin/network/firewall': T('防火墙', 'Firewall', 'Межсетевой экран'),
+	'admin/status/nftables': T('防火墙规则', 'Firewall status', 'Правила межсетевого экрана'),
+	'admin/status/iptables': T('防火墙规则', 'Firewall status', 'Правила межсетевого экрана'),
+	'admin/system/admin': T('管理员', 'Administration', 'Администрирование'),
+	'admin/system/system': T('通用', 'General', 'Общие'),
+	'admin/system/appearance': T('外观与首页', 'Appearance', 'Оформление'),
+	'admin/status/overview': T('运行状态', 'Status', 'Состояние'),
+	'admin/status/realtime': T('实时监控', 'Realtime', 'Реальное время'),
+	'admin/status/logs': T('日志', 'Logs', 'Журналы'),
+	'admin/status/processes': T('进程', 'Processes', 'Процессы'),
+	'admin/system/package-manager': T('软件包', 'Software', 'Пакеты'),
+	'admin/system/opkg': T('软件包', 'Software', 'Пакеты'),
+	'admin/system/flash': T('备份与升级', 'Backup & upgrade', 'Резервная копия и обновление'),
+	'admin/system/startup': T('启动项', 'Startup', 'Автозапуск'),
+	'admin/system/crontab': T('计划任务', 'Scheduled tasks', 'Планировщик'),
+	'admin/system/mounts': T('挂载点', 'Mount points', 'Точки монтирования'),
+	'admin/system/leds': T('指示灯', 'LEDs', 'Индикаторы'),
+	'admin/system/reboot': T('重启', 'Reboot', 'Перезагрузка'),
 	'admin/services/openclash': 'OpenClash',
-	'admin/services/ksmbd': T('文件共享', 'File sharing')
+	'admin/services/ksmbd': T('文件共享', 'File sharing', 'Общий доступ')
 };
 
 const APP_ICONS = [
@@ -144,6 +180,25 @@ function software(tree) {
 	return [ 'system/package-manager', 'system/opkg' ].find(p => menuHas(tree, p)) || null;
 }
 
+let menuPromise;
+
+/* A menu cached before switching themes can omit our home page. Refresh it once and share the
+ * result between navigation and views; never invent entries that the server did not authorize. */
+function loadMenu() {
+	if (!menuPromise)
+		menuPromise = ui.menu.load().then(tree => {
+			const home = tree && tree.children && tree.children.admin && tree.children.admin.children && tree.children.admin.children.home;
+			if (!ACTIVE || (home && home.satisfied && home.action && home.action.path == '7dollar/home'))
+				return tree;
+
+			ui.menu.flushCache();
+			ui.menu.menu = null;
+			return ui.menu.load();
+		});
+
+	return menuPromise;
+}
+
 function flatten(tree) {
 	/* Returns [{ path, node, title, group }] for every navigable page. */
 	const admin = tree && tree.children && tree.children.admin;
@@ -169,20 +224,20 @@ function flatten(tree) {
 
 	out.forEach(p => {
 		p.title = title(p.path, p.node);
-		p.group = groupOf(p.path);
+		p.group = groupOf(p.path, p.node);
 	});
 
 	return out;
 }
 
-function groupOf(path) {
+function groupOf(path, node) {
 	for (const g of GROUPS)
-		if (g.pages.indexOf(path) > -1)
+		if (g.pages.concat(g.more || []).indexOf(path) > -1)
 			return g.id;
 
 	for (const g of GROUPS)
 		for (const pre of (g.prefix || []))
-			if (path == pre || path.indexOf(pre + '/') == 0)
+			if ((path == pre || path.indexOf(pre + '/') == 0) && (!g.own || own(node)))
 				return g.id;
 
 	return 'apps';
@@ -190,9 +245,9 @@ function groupOf(path) {
 
 function grouped(pages) {
 	return GROUPS.map(g => {
-		const list = pages.filter(p => p.group == g.id);
+		const order = g.pages.concat(g.more || []), list = pages.filter(p => p.group == g.id);
 		list.sort((a, b) => {
-			const ia = g.pages.indexOf(a.path), ib = g.pages.indexOf(b.path);
+			const ia = order.indexOf(a.path), ib = order.indexOf(b.path);
 			return (ia < 0 ? 999 : ia) - (ib < 0 ? 999 : ib);
 		});
 		return Object.assign({}, g, { list: list });
@@ -204,6 +259,20 @@ function appIcon(path) {
 		if (re.test(path))
 			return id;
 	return 'grid';
+}
+
+/* The procd service behind an app page, matched by name (services/openclash ↔ openclash,
+ * nas/ksmbd ↔ ksmbd, services/upnp ↔ miniupnpd): { name, running }, or null if none fits. */
+function service(services, path) {
+	const leaf = path.split('/').pop().toLowerCase().replace(/[^a-z0-9]/g, '');
+	const name = Object.keys(services || {}).find(k => {
+		const s = k.toLowerCase().replace(/[^a-z0-9]/g, '');
+		return s == leaf || (leaf.length > 3 && s.indexOf(leaf) > -1) || (s.length > 3 && leaf.indexOf(s) > -1);
+	});
+	if (!name) return null;
+	const inst = services[name].instances || {};
+	const data = services[name].data || {};
+	return { name: name, running: Object.keys(inst).some(k => inst[k].running) || data.status == 'statusSuccess', data: data };
 }
 
 /* ---------------- settings (stored in /etc/config/7dollar) ---------------- */
@@ -248,6 +317,12 @@ function motion(name) {
 }
 
 /* Exits mirror entrances: fade (and sink) out, then go. */
+/* A toggle button's state, for the eye (class) and for screen readers (aria-pressed) alike. */
+function press(el, on) {
+	el.classList.toggle('on', on);
+	el.setAttribute('aria-pressed', on);
+}
+
 function leave(el) {
 	if (el.classList.contains('td-out')) return;
 	el.classList.add('td-out');
@@ -280,7 +355,17 @@ function toast(msg) {
 
 /* ---------------- formatting ---------------- */
 
-function rate(bytesPerSec) {
+/* Live speed as [ number, unit ]: bits per second like broadband plans (Mbps), or bytes per
+ * second like download tools (MB/s) when the user picked that. */
+function rate(bytesPerSec, inBytes) {
+	if (inBytes) {
+		const n = Math.max(0, bytesPerSec);
+		if (n >= 1073741824) return [ (n / 1073741824).toFixed(2), 'GB/s' ];
+		if (n >= 1048576) return [ (n / 1048576).toFixed(n >= 104857600 ? 0 : 1), 'MB/s' ];
+		if (n >= 1024) return [ (n / 1024).toFixed(0), 'KB/s' ];
+		return [ n.toFixed(0), 'B/s' ];
+	}
+
 	const bits = Math.max(0, bytesPerSec * 8);
 	if (bits >= 1e9) return [ (bits / 1e9).toFixed(2), 'Gbps' ];
 	if (bits >= 1e6) return [ (bits / 1e6).toFixed(bits >= 1e8 ? 0 : 1), 'Mbps' ];
@@ -305,17 +390,22 @@ function duration(sec) {
 		if (h) return `${h} 小时 ${m} 分钟`;
 		return `${Math.max(m, 1)} 分钟`;
 	}
+	if (RU) {
+		if (d) return `${d} дн ${h} ч`;
+		if (h) return `${h} ч ${m} мин`;
+		return `${Math.max(m, 1)} мин`;
+	}
 	if (d) return `${d}d ${h}h`;
 	if (h) return `${h}h ${m}m`;
 	return `${Math.max(m, 1)}m`;
 }
 
 function signal(dbm) {
-	if (dbm == null || dbm == 0) return [ T('未知', 'Unknown'), 0 ];
-	if (dbm >= -55) return [ T('信号很好', 'Excellent'), 4 ];
-	if (dbm >= -65) return [ T('信号良好', 'Good'), 3 ];
-	if (dbm >= -75) return [ T('信号一般', 'Fair'), 2 ];
-	return [ T('信号较弱', 'Weak'), 1 ];
+	if (dbm == null || dbm == 0) return [ T('未知', 'Unknown', 'Неизвестно'), 0 ];
+	if (dbm >= -55) return [ T('信号很好', 'Excellent', 'Отличный'), 4 ];
+	if (dbm >= -65) return [ T('信号良好', 'Good', 'Хороший'), 3 ];
+	if (dbm >= -75) return [ T('信号一般', 'Fair', 'Средний'), 2 ];
+	return [ T('信号较弱', 'Weak', 'Слабый'), 1 ];
 }
 
 function quality(dbm) {
@@ -347,6 +437,23 @@ function pretty(name) {
 
 function readFile(path) {
 	return L.resolveDefault(fs.read(path), null);
+}
+
+/* MACs a bridge has heard from in the last few minutes: its forwarding table forgets a port after
+ * 300 s of silence, while an ARP entry can outlive a device by hours. Entries are 16 bytes
+ * (6 of MAC) in the binary brforward file. null when none of the devices is a bridge. */
+function heard(bridges) {
+	return Promise.all(bridges.map(b => L.resolveDefault(callFileRead64(`/sys/class/net/${b}/brforward`, true), null))).then(datas => {
+		let macs = null;
+		datas.forEach(d => {
+			if (d == null) return;
+			const bin = atob(d);
+			macs = macs || {};
+			for (let i = 0; i + 16 <= bin.length; i += 16)
+				macs[Array.from(bin.slice(i, i + 6), c => ('0' + c.charCodeAt(0).toString(16)).slice(-2)).join(':').toUpperCase()] = true;
+		});
+		return macs;
+	});
 }
 
 /* CPU temperature lives in different places per platform (thermal_zone0 on most SoCs,
@@ -413,8 +520,10 @@ function clients(wifi, uplink) {
 		/* neighbours on the uplink side (a main router's WAN port, a repeater's Wi-Fi link) are not
 		 * our devices; a side router's uplink is the LAN itself, so there only the gateway is skipped.
 		 * What a side router sees on its LAN port may well be a phone on the main router's Wi-Fi,
-		 * so those count as "lan" rather than "wired". */
+		 * so those count as "lan" rather than "wired". The same goes for a box with no Wi-Fi of its
+		 * own (x86, radios off): its Wi-Fi devices arrive through an access point on a LAN port. */
 		const side = up.mode == 'side', skip = side ? [] : [ up.device, up.port ];
+		const lan = side || !(wi.aps || []).some(ap => ap.up);
 		const byMac = {};
 		const get = mac => {
 			mac = String(mac).toUpperCase();
@@ -449,34 +558,39 @@ function clients(wifi, uplink) {
 
 		/* Wired devices are whatever answers ARP on our side, leased or not (static IPs, or a side
 		 * router whose DHCP is off), whatever the LAN is called (br-lan, eth0, br-lan.10 ...).
-		 * The gateway is the upstream router; containers and loopback are not devices either. */
-		String(arp || '').split('\n').slice(1).forEach(line => {
-			const f = line.trim().split(/\s+/);
-			if (f.length < 6 || f[2] != '0x2' || f[0] == up.gw || skip.includes(f[5]) || /^(lo|docker|veth)|^br-[0-9a-f]{12}$/.test(f[5]) || wifiMacs[f[3].toUpperCase()])
-				return;
-			const c = get(f[3]);
-			c.online = true;
-			c.conn = side ? 'lan' : 'wired';
-			c.ip = c.ip || f[0];
-		});
+		 * The gateway is the upstream router; containers and loopback are not devices either.
+		 * The bridge's own table then drops whoever has gone quiet (a Wi-Fi device that left). */
+		const rows = String(arp || '').split('\n').slice(1).map(line => line.trim().split(/\s+/)).filter(f =>
+			f.length >= 6 && f[2] == '0x2' && f[0] != up.gw && !skip.includes(f[5]) && !/^(lo|docker|veth)|^br-[0-9a-f]{12}$/.test(f[5]) && !wifiMacs[f[3].toUpperCase()]);
+		const bridges = [ ...new Set(rows.map(f => f[5].replace(/\.\d+$/, ''))) ];
 
-		for (const mac in (hints || {})) {
-			const h = hints[mac], c = byMac[mac.toUpperCase()];
-			if (c) {
-				c.name = c.name || h.name;
-				c.ip = c.ip || (h.ipaddrs || h.ipv4 || [])[0];
+		return heard(bridges).then(macs => {
+			rows.forEach(f => {
+				if (macs && !macs[f[3].toUpperCase()]) return;
+				const c = get(f[3]);
+				c.online = true;
+				c.conn = lan ? 'lan' : 'wired';
+				c.ip = c.ip || f[0];
+			});
+
+			for (const mac in (hints || {})) {
+				const h = hints[mac], c = byMac[mac.toUpperCase()];
+				if (c) {
+					c.name = c.name || h.name;
+					c.ip = c.ip || (h.ipaddrs || h.ipv4 || [])[0];
+				}
 			}
-		}
 
-		const list = Object.values(byMac).map(c => {
-			c.display = pretty(c.name) || c.ip || c.mac;
-			c.kind = kind(c.name);
-			return c;
+			const list = Object.values(byMac).map(c => {
+				c.display = pretty(c.name) || c.ip || c.mac;
+				c.kind = kind(c.name);
+				return c;
+			});
+
+			list.sort((a, b) => (b.online - a.online) || ((b.link || 0) - (a.link || 0)) || a.display.localeCompare(b.display));
+
+			return list;
 		});
-
-		list.sort((a, b) => (b.online - a.online) || ((b.link || 0) - (a.link || 0)) || a.display.localeCompare(b.display));
-
-		return list;
 	});
 }
 
@@ -499,6 +613,7 @@ function wan() {
 		const def = defaultRoute(rt);
 		const dev = i => i.l3_device || i.device;
 		const lan = list.find(i => i.interface == 'lan');
+		const v4 = i => ((i['ipv4-address'] || [])[0] || {}).address;
 		const v6 = i => ((i['ipv6-address'] || []).filter(a => !/^fe80:/i.test(a.address))[0] || {}).address;
 		const routed = i => (i.route || []).some(r => r.mask == 0 && (r.target == '0.0.0.0' || r.target == '::'));
 		const gw4 = i => ((i.route || []).find(r => r.mask == 0 && r.target == '0.0.0.0' && /^[0-9.]+$/.test(r.nexthop || '')) || {}).nexthop || null;
@@ -509,7 +624,7 @@ function wan() {
 			          && dev(i) != dev(primary || {}))
 			.filter(routed)
 			.map(i => ({ name: i.interface, proto: i.proto, device: i.device, port: i.l3_device, up: !!i.up,
-			             ip: ((i['ipv4-address'] || [])[0] || {}).address, ip6: v6(i), dns: i['dns-server'] || [],
+			             ip: v4(i), ip6: v6(i), dns: i['dns-server'] || [],
 			             gw: gw4(i), uptime: i.uptime }));
 		const companion6 = x => v6(list.find(j => j !== x && dev(j) == dev(x) && v6(j)) || {});
 
@@ -528,7 +643,7 @@ function wan() {
 			proto: i.proto,
 			device: def.dev,
 			port: i.device,
-			ip: ((i['ipv4-address'] || [])[0] || {}).address,
+			ip: v4(i),
 			ip6: v6(i) || companion6(i),
 			gw: def.gw != '0.0.0.0' ? def.gw : null,
 			dns: i['dns-server'] || [],
@@ -560,21 +675,21 @@ function ports(up) {
 }
 
 function connName(c) {
-	return c.conn == 'lan' ? T('局域网', 'LAN') : T('有线连接', 'Wired');
+	return c.conn == 'lan' ? T('局域网', 'LAN', 'LAN') : T('有线连接', 'Wired', 'Проводное подключение');
 }
 
 const DNS_NAMES = {
-	'223.5.5.5': T('阿里', 'AliDNS'), '223.6.6.6': T('阿里', 'AliDNS'),
-	'119.29.29.29': T('腾讯', 'DNSPod'), '119.28.28.28': T('腾讯', 'DNSPod'), '182.254.116.116': T('腾讯', 'DNSPod'),
+	'223.5.5.5': T('阿里', 'AliDNS', 'AliDNS'), '223.6.6.6': T('阿里', 'AliDNS', 'AliDNS'),
+	'119.29.29.29': T('腾讯', 'DNSPod', 'DNSPod'), '119.28.28.28': T('腾讯', 'DNSPod', 'DNSPod'), '182.254.116.116': T('腾讯', 'DNSPod', 'DNSPod'),
 	'114.114.114.114': '114DNS', '114.114.115.115': '114DNS',
-	'180.76.76.76': T('百度', 'Baidu'), '1.1.1.1': 'Cloudflare', '1.0.0.1': 'Cloudflare',
+	'180.76.76.76': T('百度', 'Baidu', 'Baidu'), '1.1.1.1': 'Cloudflare', '1.0.0.1': 'Cloudflare',
 	'8.8.8.8': 'Google', '8.8.4.4': 'Google', '9.9.9.9': 'Quad9'
 };
 
 function dnsName(list, gw, gwName) {
 	const names = [];
 	(list || []).forEach(ip => {
-		const n = DNS_NAMES[ip] || (ip == gw ? gwName || T('上级路由', 'Upstream') : ip);
+		const n = DNS_NAMES[ip] || (ip == gw ? gwName || T('上级路由', 'Upstream', 'Вышестоящий роутер') : ip);
 		if (names.indexOf(n) < 0) names.push(n);
 	});
 	return names.slice(0, 2).join(', ') || '—';
@@ -598,19 +713,21 @@ function cpuStat(text) {
 	return { idle: idle, total: f.reduce((a, b) => a + b, 0) };
 }
 
+const uciType = (config, type) => L.resolveDefault(callUciGetType(config, type), {});
+const uciSection = (config, section) => L.resolveDefault(callUciGet(config, section), {});
+
 return baseclass.extend({
-	ZH: ZH, T: T, media: MEDIA, sprite: SPRITE,
-	active: /\/7dollar$/.test(L.env.media || ''),
-	PALETTES: PALETTES, GROUPS: GROUPS, DEFAULTS: DEFAULTS,
+	ZH: ZH, RU: RU, T: T, plural: plural,
+	active: ACTIVE,
+	PALETTES: PALETTES, OPT_IN: OPT_IN, words: words, cardOn: cardOn,
 	esc: esc, icon: icon, html: html,
-	flatten: flatten, realNode: realNode, menuHas: menuHas, software: software, grouped: grouped, groupOf: groupOf, title: title, appIcon: appIcon,
-	loadSettings: loadSettings, saveSettings: saveSettings, applyLook: applyLook, toast: toast, motion: motion, leave: leave,
-	rate: rate, bytes: bytes, duration: duration, signal: signal, quality: quality, bandName: bandName, kind: kind, pretty: pretty, connName: connName,
+	loadMenu: loadMenu, flatten: flatten, realNode: realNode, menuHas: menuHas, software: software, grouped: grouped, appIcon: appIcon, service: service,
+	loadSettings: loadSettings, saveSettings: saveSettings, applyLook: applyLook, toast: toast, motion: motion, leave: leave, press: press,
+	rate: rate, bytes: bytes, duration: duration, signal: signal, quality: quality, bandName: bandName, connName: connName,
 	readFile: readFile, temperature: temperature, wifiInfo: wifiInfo, clients: clients, wan: wan, ports: ports, dnsName: dnsName, netdev: netdev, cpuStat: cpuStat,
 	board: () => L.resolveDefault(callBoard(), {}),
 	sysinfo: () => L.resolveDefault(callInfo(), {}),
-	service: name => L.resolveDefault(callService(name), {}),
-	uciType: (config, type) => L.resolveDefault(callUciGetType(config, type), {}),
-	uciSection: (config, section) => L.resolveDefault(callUciGet(config, section), {}),
+	services: () => L.resolveDefault(callServices(), {}), mounts: () => L.resolveDefault(callMounts(), []),
+	uciType: uciType, uciSection: uciSection,
 	uciSet: (config, section, values) => callUciSet(config, section, values).then(() => callUciCommit(config))
 });

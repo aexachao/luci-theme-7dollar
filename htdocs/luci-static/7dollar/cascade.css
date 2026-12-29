@@ -75,6 +75,9 @@ h1{font:500 clamp(26px,3.2vw,34px)/1.18 var(--serif);letter-spacing:-.015em;marg
 h2{font:500 clamp(24px,3vw,32px)/1.2 var(--serif);letter-spacing:-.015em;margin:0 0 10px}
 .cbi-section h2,.modal h2,.td-card h2{font:500 20px/1.3 var(--serif)}
 h3,legend{font:500 18px/1.3 var(--serif);margin:0 0 12px;display:block}
+/* plugin pages built as <fieldset><legend>: keep the legend inside the card like an h3, not on its top edge */
+legend{float:left;width:100%;padding:0}
+legend+*{clear:left}
 h4{font-size:15px;margin:6px 0 8px}
 h5{font-size:14px}
 h6{font-size:12px;color:var(--ink-3);text-transform:uppercase;letter-spacing:.06em}
@@ -147,6 +150,10 @@ kbd{font:11px var(--sans);padding:1px 6px;border:1px solid var(--line);border-ra
 /* v2 active state: surface card, semibold label and a short accent rail on the left */
 .td-pills a.on{background:var(--surface);color:var(--ink);font-weight:600;box-shadow:var(--shadow)}
 .td-pills a.on::before{content:"";position:absolute;inset-block:8px;inset-inline-start:0;width:3px;border-radius:99px;background:var(--accent)}
+.td-pills :is(.back,.fold){display:inline-flex;align-items:center;gap:4px;color:var(--ink-3)}
+.td-pills :is(.back,.fold) svg{width:15px;height:15px;transform:rotate(180deg)}
+.td-pills .fold svg{transform:rotate(90deg)}
+.td-pills .td-in{animation:td-fade var(--base) var(--ease) both}
 
 /* below this width the full search field would push the centred nav off-centre */
 @media (max-width:1260px){
@@ -197,12 +204,20 @@ kbd{font:11px var(--sans);padding:1px 6px;border:1px solid var(--line);border-ra
   .td-top>#indicators{pointer-events:auto}
   #view{margin-bottom:28px}
 }
+/* Russian labels are longer than the English originals: on phones give the topology
+ * nodes a little more room so the full plural ("1 устройство", "10 устройств")
+ * wraps between words instead of mid-word. */
+@media (max-width:760px){
+  html[lang^="ru"] .td-node{width:clamp(72px,23cqi,120px)}
+  html[lang^="ru"] .td-node b{font-size:12.5px}
+}
 
 /* command palette / mobile sheet */
 .td-pop{position:fixed;inset:0;z-index:1000;background:color-mix(in srgb,#141413 30%,transparent);-webkit-backdrop-filter:blur(3px);backdrop-filter:blur(3px);display:flex;align-items:flex-start;justify-content:center;padding:12vh 16px 16px;animation:td-fade var(--base) var(--ease)}
 .td-pop-box{width:min(560px,100%);max-height:70vh;display:flex;flex-direction:column;background:var(--surface);border:1px solid var(--line-soft);border-radius:18px;box-shadow:var(--shadow-pop);overflow:hidden;animation:td-rise var(--base) var(--ease)}
 /* exits get their own keyframes: reusing td-fade/td-rise would not restart the finished entrance */
 .td-pop.td-out,.td-toast.td-out{animation:td-out var(--fast) var(--ease) both}
+.td-pop.td-out{pointer-events:none}
 .td-out .td-pop-box{animation:td-sink var(--fast) var(--ease) both}
 @keyframes td-out{to{opacity:0}}
 @keyframes td-sink{to{opacity:0;transform:translateY(6px)}}
@@ -260,6 +275,9 @@ input:hover,select:hover,textarea:hover,.cbi-dropdown:not(.btn):not(.cbi-button)
 input:focus,select:focus,textarea:focus,.cbi-select.focus,.cbi-select:focus-within,.cbi-dropdown:not(.btn):not(.cbi-button):focus,.cbi-dropdown[open]:not(.btn):not(.cbi-button){outline:0;border-color:var(--accent);box-shadow:0 0 0 4px var(--tint)}
 input[readonly],textarea[readonly]{background:var(--surface-2);color:var(--ink-2)}
 input[disabled],select[disabled],textarea[disabled],.cbi-select[disabled],.cbi-dropdown[disabled]:not(.btn):not(.cbi-button){opacity:.5;pointer-events:none;cursor:default}
+/* a value the browser filled in (saved password) keeps the field's own colours: the browser's
+   highlight cannot be overridden, only put off, so its colour change is delayed for good */
+input:is(:-webkit-autofill,:autofill){-webkit-text-fill-color:var(--ink);caret-color:var(--ink);transition:background-color 0s 99999s,color 0s 99999s}
 input[type=file]{height:auto;border:0;background:none;padding:6px 0;width:auto!important}
 input[type=file]::file-selector-button{font:inherit;font-weight:500;margin-right:10px;padding:7px 14px;border-radius:10px;border:1px solid var(--line);background:var(--surface);color:var(--ink);cursor:pointer}
 input[type=search]{-webkit-appearance:none;appearance:none}
@@ -326,7 +344,7 @@ label:has(>input[type=radio])>input[type=radio],label:has(>input[type=checkbox])
 .td-desc .cbi-section-descr{margin:8px 0 0}
 div.cbi-value var,.td.cbi-value-field var{font-style:normal;color:var(--accent-2);font-family:var(--mono);font-size:.92em}
 div.cbi-value var[data-tooltip],.td.cbi-value-field var[data-tooltip],var.cbi-tooltip-container{cursor:help;border-bottom:1px dotted currentColor}
-.cbi-value-field .cbi-tooltip-container .cbi-tooltip{white-space:normal;color:var(--canvas);font-family:var(--sans)}
+var.cbi-tooltip-container .cbi-tooltip{white-space:normal;font-family:var(--sans)}   /* a tooltip inside <var> (firewall rules) must not inherit its mono font */
 .cbi-value-field>input+.cbi-button,.cbi-value-field>select+.cbi-button{margin-left:6px}
 .cbi-optionals,.cbi-section-create{display:flex;flex-wrap:wrap;align-items:center;gap:8px;padding:12px 0 0}
 .cbi-section-create>*{flex:0 1 auto;margin:0}
@@ -369,6 +387,8 @@ fieldset{min-width:0}
 .cbi-tabmenu.map{margin:0 0 18px}
 .cbi-tabmenu.map>li>a{font:500 16px var(--serif)}
 .cbi-section>.cbi-tabmenu:first-child{margin-top:-8px}
+/* a mouse can't scroll sideways: there, tab rows and pills wrap instead of hiding what doesn't fit */
+@media (hover:hover) and (pointer:fine){.cbi-tabmenu,.tabs,.td-pills{flex-wrap:wrap;overflow-x:visible}}
 .cbi-tabcontainer{min-width:0}
 /* Native CBI tabs: take inactive panes out of flow entirely. Collapsing them to height:0
    kept their margins in play, so the content shifted down after switching tabs. */
@@ -538,8 +558,11 @@ body.modal-overlay-active .modal{transform:none;transition-duration:var(--base)}
 .label.success{background:var(--ok-soft);color:var(--ok)}
 .label.error,.label.danger{background:var(--bad-soft);color:var(--bad)}
 .cbi-tooltip-container{cursor:help}
-.cbi-tooltip{position:absolute;z-index:1000;left:-10000px;padding:8px 12px;border-radius:10px;background:var(--ink);color:var(--canvas);font-size:12.5px;line-height:1.5;white-space:pre;box-shadow:var(--shadow-pop);opacity:0;transition:opacity var(--fast) var(--ease);max-width:min(420px,90vw)}
+.cbi-tooltip{position:absolute;z-index:1000;left:-10000px;padding:8px 12px;border-radius:10px;background:var(--ink);color:var(--canvas);font-size:12.5px;line-height:1.5;white-space:pre-wrap;overflow-wrap:break-word;box-shadow:var(--shadow-pop);opacity:0;transition:opacity var(--fast) var(--ease);max-width:min(420px,90vw)}
 .cbi-tooltip-container:hover .cbi-tooltip:not(:empty){left:auto;opacity:1}
+/* block content (nlbwmon host tables): size to the content, and re-tone light-UI table colors for the dark box */
+.cbi-tooltip:has(table,.table,.head){width:max-content;max-width:calc(100vw - 16px);overflow-x:auto;white-space:normal;--ink-3:color-mix(in srgb,currentColor 65%,transparent);--line-soft:color-mix(in srgb,currentColor 18%,transparent);--tint:color-mix(in srgb,currentColor 8%,transparent)}
+.cbi-tooltip .table{margin:0;font-size:inherit}
 .cbi-tooltip.error{background:var(--bad);color:#fff}
 .cbi-tooltip.success{background:var(--ok);color:#fff}
 .cbi-tooltip.info,.cbi-tooltip.notice{background:var(--accent-2);color:var(--on-accent)}
@@ -763,7 +786,7 @@ body.modal-overlay-active .modal{transform:none;transition-duration:var(--base)}
 .td-node.bad .ic{background:var(--bad-soft);color:var(--bad)}
 .td-node .ic svg{width:24px;height:24px}
 .td-node b{font-weight:500;margin-top:10px;font-size:14px;max-width:100%;overflow-wrap:anywhere}
-.td-node small{color:var(--ink-3);font-size:12.5px}
+.td-node small{color:var(--ink-3);font-size:12.5px;max-width:100%;overflow-wrap:anywhere}
 .td-link{flex:1 1 0;min-width:18px;display:flex;flex-direction:column;align-items:center;gap:6px;padding-top:clamp(6px,2.6cqi,12px)}
 .td-link .t{font-size:12px;color:var(--ink-3);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:100%;line-height:17px}
 .td-link .ln{position:relative;width:100%;height:2px;background:repeating-linear-gradient(90deg,var(--line) 0 6px,transparent 6px 11px)}
@@ -819,6 +842,10 @@ body.modal-overlay-active .modal{transform:none;transition-duration:var(--base)}
 .td-dev .nm small{color:var(--ink-3);font-size:12.5px;display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .td-dev .rt{text-align:right;font-size:13px;width:clamp(72px,24cqi,120px);flex:none;color:var(--ink);white-space:nowrap}
 .td-dev .rt.idle{color:var(--ink-3)}
+.td-run .nm a{color:inherit;text-decoration:none}.td-run .nm a:hover b{color:var(--accent)}
+.td-run .rt{width:auto;color:var(--ink-2)}a.rt{display:inline-flex;align-items:center;gap:4px;text-decoration:none!important}a.rt:hover{color:var(--accent)}
+.td-run .td-seg{padding:2px;border-radius:9px}.td-run .td-seg button{min-height:26px;padding:0 10px;font-size:12px;border-radius:7px}
+@container (max-width:420px){.td-run{flex-wrap:wrap}.td-run :is(.rt,.td-seg){flex-basis:calc(100% - 49px);margin-left:49px;text-align:left}.td-run .td-seg button{flex:1}}
 /* A wide device card lists two per row instead of stretching each row across the screen. */
 @container (min-width:760px){#td-devs{display:grid;grid-template-columns:1fr 1fr;column-gap:40px}#td-devs>:not(.td-dev){grid-column:1/-1}#td-devs>.td-dev:nth-child(2){border-top:0;padding-top:0}}
 .td-bar{height:4px;border-radius:4px;background:var(--surface-2);margin-top:5px;overflow:hidden}
@@ -836,8 +863,6 @@ body.modal-overlay-active .modal{transform:none;transition-duration:var(--base)}
 .td-seg button{min-height:30px;padding:0 14px;border-radius:9px;color:var(--ink-2);font-size:13px;white-space:nowrap;background:none;border:0;cursor:pointer}
 .td-seg button:hover{color:var(--ink)}
 .td-seg button.on{background:var(--surface);color:var(--ink);box-shadow:0 1px 3px rgba(0,0,0,.08);font-weight:500}
-.k-proxy .td-seg{display:flex;margin-bottom:18px}
-.k-proxy .td-seg button{flex:1}
 .td-kv{display:grid;grid-template-columns:repeat(auto-fit,minmax(90px,1fr));gap:10px;margin:0 0 16px}
 .td-kv>div{background:var(--canvas);border-radius:12px;padding:10px 12px;min-width:0}
 .td-kv dt{font-size:12px;color:var(--ink-3)}
@@ -871,6 +896,7 @@ body.modal-overlay-active .modal{transform:none;transition-duration:var(--base)}
 .td-tag svg{width:14px;height:14px;color:var(--ok)}
 .td-acts{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
 @container (min-width:620px){.td-acts{grid-template-columns:repeat(4,minmax(0,1fr))}}
+@container (max-width:300px){.td-acts{grid-template-columns:1fr}}
 .td-act{display:flex;gap:12px;align-items:center;padding:14px;border-radius:var(--r-md);background:var(--canvas);text-align:left;transition:background var(--fast) var(--ease),transform var(--fast) var(--ease);min-width:0;color:var(--ink)!important;text-decoration:none!important}
 .td-act:hover{background:var(--hover);transform:translateY(-1px)}
 .td-act svg{color:var(--accent);flex:none}
