@@ -417,8 +417,15 @@ function bandName(b) {
 	return ({ '2g': '2.4 GHz', '5g': '5 GHz', '6g': '6 GHz', '60g': '60 GHz' })[b] || b || 'Wi‑Fi';
 }
 
+/* Model codes that are not readable hostnames; [zh name, en name, icon kind]. */
+const MODELS = {
+	'MNA-AL00': [ '华为 P60 Pro', 'Huawei P60 Pro', 'phone' ]
+};
+
 function kind(name) {
 	name = name || '';
+	const m = MODELS[String(name).replace(/\.lan$/i, '').toUpperCase()];
+	if (m && m[2]) return m[2];
 	if (/watch/i.test(name)) return 'watch';
 	if (/ipad|pad|tab|kindle/i.test(name)) return 'tablet';
 	if (/book\d*\b|laptop|thinkpad|surface/i.test(name)) return 'laptop';   // MacBook, MateBook, Vivobook, Galaxy Book3
@@ -430,7 +437,93 @@ function kind(name) {
 
 function pretty(name) {
 	if (!name) return '';
-	return name.replace(/[-_]+/g, ' ').replace(/\s+/g, ' ').trim();
+	return String(name).replace(/\.lan$/i, '').replace(/[-_]+/g, ' ').replace(/\s+/g, ' ').trim();
+}
+
+/* OUI prefixes (first three MAC bytes) -> [vendor zh, vendor en, type zh, type en]. The type
+ * is optional: it is used only when the device reports no usable hostname. */
+const OUI = {
+	'88:15:C5': [ '华为', 'Huawei' ],
+	'8C:D0:B2': [ '小米', 'Xiaomi' ], '64:90:C1': [ '小米', 'Xiaomi' ], '7C:C2:94': [ '小米', 'Xiaomi' ],
+	'CC:B5:D1': [ '小米', 'Xiaomi' ], 'D4:F0:EA': [ '小米', 'Xiaomi' ], 'E8:4A:54': [ '小米', 'Xiaomi' ],
+	'C0:39:37': [ '格力', 'Gree', '空调', 'air conditioner' ],
+	'E8:16:56': [ '博联', 'BroadLink', '智能设备', 'smart device' ],
+	'F4:42:50': [ '博流', 'Bouffalo Lab', '物联网设备', 'IoT device' ],
+	'24:E8:CE': [ '海尔', 'Haier', '家电', 'appliance' ], '54:08:53': [ '海尔', 'Haier', '家电', 'appliance' ],
+	'D8:E2:3F': [ '海尔', 'Haier', '家电', 'appliance' ],
+	'B0:4A:39': [ '石头', 'Roborock', '扫地机器人', 'robot vacuum' ],
+	'60:7E:A4': [ '创米', 'Imilab', '摄像头', 'camera' ],
+	'B0:0C:D1': [ '惠普', 'HP' ], '74:8F:3C': [ '苹果', 'Apple' ], '94:8C:D7': [ '高斯达', 'Gaoshengda' ]
+};
+
+/* Hostnames that identify nothing: a long hex string (Android/HarmonyOS random hostname) or a
+ * MAC-like name such as BL-88-af-8c. */
+function opaque(name) {
+	const s = String(name || '').replace(/\.lan$/i, '');
+	return /^[0-9a-f]{12,}$/i.test(s) || /^(?:[A-Za-z]{1,4}[-_ ])?(?:[0-9a-f]{2}[-_ ]){2,5}[0-9a-f]{2}$/i.test(s);
+}
+
+/* What a device is, from its own hostname (chuangmi_camera, yeelink-light, lumi-sensor_gas,
+ * roborock-vacuum ...). Returns [zh, en] or null. */
+function deviceType(name) {
+	name = String(name || '').toLowerCase();
+	if (/camera|ipcam|webcam|imilab/.test(name)) return [ '摄像头', 'Camera' ];
+	if (/vacuum|roborock/.test(name)) return [ '扫地机器人', 'Robot vacuum' ];
+	if (/sensor.*gas|gas.*sensor|mcn02/.test(name)) return [ '燃气传感器', 'Gas sensor' ];
+	if (/sensor|smoke|door|window|motion/.test(name)) return [ '传感器', 'Sensor' ];
+	if (/gateway|hub\b/.test(name)) return [ '网关', 'Gateway' ];
+	if (/light|lamp|bulb|yeelink/.test(name)) return [ '灯', 'Light' ];
+	if (/fridge|refrigerator/.test(name)) return [ '冰箱', 'Fridge' ];
+	if (/washer|washing|laundry/.test(name)) return [ '洗衣机', 'Washer' ];
+	if (/aircon|conditioner|gree\b/.test(name)) return [ '空调', 'Air conditioner' ];
+	if (/water.?heater/.test(name)) return [ '热水器', 'Water heater' ];
+	if (/purifier/.test(name)) return [ '净化器', 'Air purifier' ];
+	if (/fan\b/.test(name)) return [ '风扇', 'Fan' ];
+	if (/tv\b|mt5\d{3}|tcl_/.test(name)) return [ '电视', 'TV' ];
+	if (/speaker|sonos|homepod|soundbar/.test(name)) return [ '音箱', 'Speaker' ];
+	if (/printer|epson|canon|brother/.test(name)) return [ '打印机', 'Printer' ];
+	if (/plug|socket/.test(name)) return [ '插座', 'Smart plug' ];
+	if (/switch/.test(name)) return [ '开关', 'Switch' ];
+	if (/uplus-haier|haier/.test(name)) return [ '家电', 'Appliance' ];
+	return null;
+}
+
+/* Brand names carried by common hostname prefixes. */
+function deviceBrand(name) {
+	name = String(name || '').toLowerCase();
+	if (/chuangmi/.test(name)) return [ '创米', 'Chuangmi' ];
+	if (/yeelink/.test(name)) return [ 'Yeelight', 'Yeelight' ];
+	if (/lumi/.test(name)) return [ '绿米', 'Lumi' ];
+	if (/roborock/.test(name)) return [ '石头', 'Roborock' ];
+	if (/tcl/.test(name)) return [ 'TCL', 'TCL' ];
+	if (/gree/.test(name)) return [ '格力', 'Gree' ];
+	if (/uplus-haier|haier/.test(name)) return [ '海尔', 'Haier' ];
+	return null;
+}
+
+function joinName(brand, type) {
+	if (!brand) return type;
+	return /[A-Za-z0-9]$/.test(brand) ? brand + ' ' + type : brand + type;
+}
+
+function friendlyName(c) {
+	const raw = String(c.name || '').replace(/\.lan$/i, '');
+	const m = MODELS[raw.toUpperCase()];
+	if (m) return T(m[0], m[1]);
+	const v = OUI[String(c.mac || '').toUpperCase().slice(0, 8)];
+	const type = deviceType(raw);
+	if (type) {
+		const b = deviceBrand(raw) || (v ? [ v[0], v[1] ] : null);
+		return joinName(b ? T(b[0], b[1]) : '', T(type[0], type[1]));
+	}
+	if (raw && !opaque(raw)) {
+		/* Huawei/Honor-style model codes (MNA-AL00) are not names a person can read. */
+		if (v && /^[A-Za-z]{2,4}[-_][A-Za-z0-9]{2,6}$/.test(raw))
+			return T(v[0] + '设备', v[1] + ' device');
+		return pretty(raw);
+	}
+	if (v) return T(v[0] + (v[2] || '设备'), v[1] + ' ' + (v[3] || 'device'));
+	return c.ip || c.mac;
 }
 
 /* ---------------- data ---------------- */
@@ -582,7 +675,7 @@ function clients(wifi, uplink) {
 			}
 
 			const list = Object.values(byMac).map(c => {
-				c.display = pretty(c.name) || c.ip || c.mac;
+				c.display = friendlyName(c);
 				c.kind = kind(c.name);
 				return c;
 			});
@@ -666,12 +759,23 @@ function ports(up) {
 	};
 	if (up && up.mode != 'side') { add(up.device, 'WAN', 0); add(up.port, 'WAN', 0); }
 	((up && up.uplinks) || []).forEach((u, i) => { add(u.device, u.name, i + 1); add(u.port, u.name, i + 1); });
-	return L.resolveDefault(callDevices(), {}).then(devs => Object.values(devs || {})
-		.filter(d => /^(ethernet|dsa)$/.test(d.devtype) && !d.wireless && d.name.indexOf('.') < 0 && !/^(docker|veth|br-)/.test(d.name)
-		          && (d.master || roles[d.name]))
-		.map(d => ({ name: d.name, role: roles[d.name] || 'LAN', up: !!(d.link || {}).carrier, speed: +(d.link || {}).speed || 0 }))
-		.sort((a, b) => ((rank[a.name] != null ? rank[a.name] : 100) - (rank[b.name] != null ? rank[b.name] : 100))
-			|| a.name.localeCompare(b.name, 'en', { numeric: true })));
+	return Promise.all([ L.resolveDefault(callDevices(), {}), L.resolveDefault(callIfDump(), []) ]).then(([ devs, ifaces ]) => {
+		/* Interfaces without a default route (IPTV, a spare USB NIC) are still ports: name them from
+		 * the network config so a USB Ethernet adapter shows up even when its interface is down. */
+		let next = ((up && up.uplinks) || []).length + 1;
+		(ifaces || []).forEach(i => {
+			const n = base(i.device);
+			if (n && n != 'lo' && !/^br-/.test(n))
+				add(n, String(i.interface || n).toUpperCase(), next++);
+		});
+		return Object.values(devs || {})
+			.filter(d => /^(ethernet|dsa)$/.test(d.devtype) && !d.wireless && d.name.indexOf('.') < 0
+			          && !/^(lo|docker|veth|br-|tun|ppp|ifb|wg|tailscale|zt)/.test(d.name) && !/-tun\d*$/.test(d.name)
+			          && (d.master || roles[d.name] || /^(eth|en|lan|wan|usb)/.test(d.name)))
+			.map(d => ({ name: d.name, role: roles[d.name] || (d.master ? 'LAN' : d.name), up: !!(d.link || {}).carrier, speed: +(d.link || {}).speed || 0 }))
+			.sort((a, b) => ((rank[a.name] != null ? rank[a.name] : 100) - (rank[b.name] != null ? rank[b.name] : 100))
+				|| a.name.localeCompare(b.name, 'en', { numeric: true }));
+	});
 }
 
 function connName(c) {
